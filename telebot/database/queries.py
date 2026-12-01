@@ -1598,3 +1598,40 @@ async def list_guests_with_single_visits() -> list[dict]:
            ORDER BY gn.date, u.first_name"""
     ) as cur:
         return [dict(r) for r in await cur.fetchall()]
+
+async def delete_availability_response(poll_id: int, user_id: int) -> bool:
+    """Удаляет ответ пользователя на опрос. True — если удалён."""
+    cur = await db.conn.execute(
+        "DELETE FROM availability_responses WHERE poll_id = ? AND user_id = ?",
+        (poll_id, user_id),
+    )
+    await db.conn.commit()
+    return cur.rowcount > 0
+
+
+async def get_availability_response(poll_id: int, user_id: int) -> dict | None:
+    """Ответ пользователя на опрос (для проверки перед удалением)."""
+    async with db.conn.execute(
+        """SELECT r.id, r.poll_id, r.user_id,
+                  r.status, r.time_from, r.time_to,
+                  u.first_name, u.username
+           FROM availability_responses r
+           JOIN users u ON u.telegram_id = r.user_id
+           WHERE r.poll_id = ? AND r.user_id = ?""",
+        (poll_id, user_id),
+    ) as cur:
+        row = await cur.fetchone()
+        return dict(row) if row else None
+
+async def list_recent_polls(limit: int = 10) -> list[dict]:
+    """Последние опросы (для админа: найти poll_id)."""
+    async with db.conn.execute(
+        """SELECT p.id, p.game_night_id, p.status, p.created_at,
+                  gn.date, gn.location
+           FROM availability_polls p
+           JOIN game_nights gn ON gn.id = p.game_night_id
+           ORDER BY p.id DESC
+           LIMIT ?""",
+        (limit,),
+    ) as cur:
+        return [dict(r) for r in await cur.fetchall()]

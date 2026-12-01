@@ -14,6 +14,9 @@ from database.queries import (
     list_all_users_grouped,
     list_pending_single_visits,
     list_guests_with_single_visits,   # NEW
+    delete_availability_response,   # NEW
+    get_availability_response,      # NEW
+    list_recent_polls,
 )
 
 from keyboards.menus import main_menu, admin_help_back
@@ -148,6 +151,10 @@ ADMIN_HELP_TEXT = (
     "<code>/grant &lt;id&gt; passenger</code> — сделать пассажиром\n"
     "<code>/grant &lt;id&gt; guest</code> — сделать гостем\n\n"
 
+    "<b>Опросы</b>\n"
+    "<code>/polls</code> — последние опросы (poll_id)\n"
+    "<code>/delete_response &lt;poll_id&gt; &lt;user_id&gt;</code> — удалить ответ\n\n"
+
     "<b>Разовые посещения</b>\n"
     "<code>/pending_visits</code> — заявки на разовое посещение\n\n"
 
@@ -249,6 +256,51 @@ async def cmd_pending_visits(message: Message) -> None:
         "\n".join(lines),
         parse_mode="HTML",
         reply_markup=kb.as_markup(),
+    )
+
+@router.message(Command("delete_response"))
+async def cmd_delete_response(message: Message) -> None:
+    if not is_admin(message.from_user.id):
+        return
+
+    parts = message.text.split()
+    if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():
+        await message.answer(
+            "Использование: /delete_response &lt;poll_id&gt; &lt;user_id&gt;\n\n"
+            "Найти poll_id: /polls\n"
+            "Найти user_id: /users"
+        )
+        return
+
+    poll_id = int(parts[1])
+    user_id = int(parts[2])
+
+    response = await get_availability_response(poll_id, user_id)
+    if not response:
+        await message.answer(
+            f"Ответ пользователя <code>{user_id}</code> "
+            f"на опрос <code>{poll_id}</code> не найден.",
+            parse_mode="HTML",
+        )
+        return
+
+    ok = await delete_availability_response(poll_id, user_id)
+    if not ok:
+        await message.answer("Не удалось удалить ответ.")
+        return
+
+    name = response.get("first_name") or "Без имени"
+    username = f" (@{response['username']})" if response.get("username") else ""
+    status = response.get("status")
+    time_range = ""
+    if status == "available" and response.get("time_from"):
+        time_range = f" ({response['time_from']}–{response['time_to']})"
+
+    await message.answer(
+        f"🗑 Удалён ответ пользователя {name}{username} "
+        f"(<code>{user_id}</code>) на опрос <code>{poll_id}</code>.\n\n"
+        f"Был: {status}{time_range}",
+        parse_mode="HTML",
     )
 
 
@@ -425,3 +477,21 @@ async def cmd_users(message: Message) -> None:
         text = text[:3990] + "\n\n<i>…список обрезан</i>"
 
     await message.answer(text, parse_mode="HTML")
+
+@router.message(Command("polls"))
+async def cmd_polls(message: Message) -> None:
+    if not is_admin(message.from_user.id):
+        return
+    polls = await list_recent_polls(10)
+    if not polls:
+        await message.answer("Опросов ещё не было.")
+        return
+    lines = ["📊 Последние опросы:\n"]
+    for p in polls:
+        status = "🔒 закрыт" if p["status"] == "closed" else "📊 открыт"
+        lines.append(
+            f"• <code>{p['id']}</code> — {fmt_date(p['date'])} • {p['location']} "
+            f"({status})"
+        )
+    lines.append("\nУдалить ответ: /delete_response &lt;poll_id&gt; &lt;user_id&gt;")
+    await message.answer("\n".join(lines), parse_mode="HTML")
