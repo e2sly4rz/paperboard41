@@ -13,7 +13,9 @@ from database.queries import (
     list_pending_users,
     list_all_users_grouped,
     list_pending_single_visits,
+    list_guests_with_single_visits,   # NEW
 )
+
 from keyboards.menus import main_menu, admin_help_back
 from utils import is_admin, safe_edit, fmt_date
 
@@ -223,15 +225,31 @@ async def cmd_pending_visits(message: Message) -> None:
     if not visits:
         await message.answer("Заявок на разовое посещение нет.")
         return
-    lines = ["💳 Заявки на разовое посещение:\n"]
+
+    lines = ["💳 <b>Заявки на разовое посещение:</b>\n"]
+    kb = InlineKeyboardBuilder()
     for v in visits:
         name = v["first_name"] or "Без имени"
         username = f" (@{v['username']})" if v["username"] else ""
         lines.append(
-            f"• <code>{v['id']}</code> — {name}{username} "
-            f"({fmt_date(v['date'])} • {v['location']})"
+            f"• <b>#{v['id']}</b> — {name}{username}\n"
+            f"  📅 {fmt_date(v['date'])} • {v['location']}"
         )
-    await message.answer("\n".join(lines))
+        kb.button(
+            text=f"✅ #{v['id']} — {name}",
+            callback_data=f"sv_approve:{v['id']}",
+        )
+        kb.button(
+            text=f"❌ #{v['id']} — {name}",
+            callback_data=f"sv_reject:{v['id']}",
+        )
+    kb.adjust(1)
+
+    await message.answer(
+        "\n".join(lines),
+        parse_mode="HTML",
+        reply_markup=kb.as_markup(),
+    )
 
 
 @router.message(Command("approve"))
@@ -380,6 +398,19 @@ async def cmd_users(message: Message) -> None:
         lines.append(f"🎫 <b>Гости ({len(groups['guest'])}):</b>")
         for u in groups["guest"]:
             lines.append(f"• {_fmt_user(u)}")
+        lines.append("")
+
+    single_visits = await list_guests_with_single_visits()
+    if single_visits:
+        lines.append(f"💳 <b>Разовые посещения ({len(single_visits)}):</b>")
+        for sv in single_visits:
+            name_parts = [sv["first_name"] or "", sv["last_name"] or ""]
+            name = " ".join(p for p in name_parts if p).strip() or "Без имени"
+            username = f" (@{sv['username']})" if sv["username"] else ""
+            lines.append(
+                f"• <code>{sv['telegram_id']}</code> {name}{username} "
+                f"— {fmt_date(sv['date'])} • {sv['location']}"
+            )
         lines.append("")
 
     if groups["pending"]:

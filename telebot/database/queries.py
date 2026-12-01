@@ -1581,3 +1581,20 @@ async def has_approved_single_visit(user_id: int, night_id: int) -> bool:
         (user_id, night_id),
     ) as cur:
         return await cur.fetchone() is not None
+
+async def list_guests_with_single_visits() -> list[dict]:
+    """Гости с подтверждённым разовым посещением на предстоящие ночи."""
+    async with db.conn.execute(
+        """SELECT DISTINCT
+                  u.telegram_id, u.username, u.first_name, u.last_name,
+                  sv.game_night_id,
+                  gn.date, gn.location
+           FROM single_visits sv
+           JOIN users u ON u.telegram_id = sv.user_id
+           JOIN game_nights gn ON gn.id = sv.game_night_id
+           WHERE sv.status = 'approved'
+             AND gn.date >= date('now')
+             AND u.subscriber_level = 'guest'
+           ORDER BY gn.date, u.first_name"""
+    ) as cur:
+        return [dict(r) for r in await cur.fetchall()]

@@ -3,7 +3,13 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from config import ADMIN_ID, SINGLE_VISIT_PRICE
+from config import (
+    ADMIN_ID,
+    SINGLE_VISIT_PRICE,
+    SINGLE_VISIT_PAYMENT_PHONE,   # NEW
+    SINGLE_VISIT_PAYMENT_BANK,    # NEW
+)
+
 from database.db import db
 from database.queries import (
     list_upcoming_nights,
@@ -218,6 +224,20 @@ async def single_visit_request(call: CallbackQuery) -> None:
         return
 
     await call.answer("💳 Заявка отправлена. Ожидайте подтверждения.")
+
+    # NEW: реквизиты для оплаты (отдельным сообщением — чтобы можно было скопировать)
+    await call.bot.send_message(
+        call.from_user.id,
+        f"💳 <b>Реквизиты для оплаты</b>\n\n"
+        f"📅 Игротека: {fmt_date(night['date'])} • {night['location']}\n"
+        f"💰 Сумма: <b>{SINGLE_VISIT_PRICE} ₽</b>\n\n"
+        f"📱 Перевод по номеру: <code>{SINGLE_VISIT_PAYMENT_PHONE}</code>\n"
+        f"🏦 Банк: {SINGLE_VISIT_PAYMENT_BANK}\n\n"
+        f"После оплаты нажмите «✅ Подтвердить» в заявке — "
+        f"хост/админ проверят оплату и откроют доступ.\n\n"
+        f"<i>Заявка #{visit_id}</i>",
+        parse_mode="HTML",
+    )
 
     host_id = night["host_telegram_id"] or 0
     user_name = f"{user['first_name'] or ''} {user['last_name'] or ''}".strip() or "Без имени"
