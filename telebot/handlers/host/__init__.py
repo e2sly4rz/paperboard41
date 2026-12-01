@@ -1,6 +1,6 @@
 from aiogram import Router
 
-from . import cars, create, delete, edit, game, menu, open, poll, sessions
+from . import menu, create, edit, sessions, delete, poll, game, open, cars, single_visits
 
 router = Router()
 router.include_router(menu.router)
@@ -12,3 +12,4 @@ router.include_router(poll.router)
 router.include_router(game.router)
 router.include_router(open.router)
 router.include_router(cars.router)
+router.include_router(single_visits.router)

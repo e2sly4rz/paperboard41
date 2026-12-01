@@ -1,20 +1,21 @@
-from aiogram import F, Router
-from aiogram.filters import Command, CommandStart
-from aiogram.types import CallbackQuery, Message
+from aiogram import Router, F
+from aiogram.filters import CommandStart, Command
+from aiogram.types import Message, CallbackQuery
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from config import ADMIN_ID
 from database.queries import (
-    approve_user,
     ensure_user,
-    get_user,
-    list_all_users_grouped,
-    list_pending_users,
-    revoke_user,
     set_user_level,
+    get_user,
+    approve_user,
+    revoke_user,
+    list_pending_users,
+    list_all_users_grouped,
+    list_pending_single_visits,
 )
-from keyboards.menus import admin_help_back, main_menu
-from utils import is_admin, safe_edit
+from keyboards.menus import main_menu, admin_help_back
+from utils import is_admin, safe_edit, fmt_date
 
 router = Router()
 
@@ -92,14 +93,14 @@ async def cmd_start(message: Message) -> None:
         )
         return
 
+    is_provodnik = user["subscriber_level"] in ("provodnik", "host")
+
     provodnik_note = ""
     if user["subscriber_level"] == "provodnik":
         provodnik_note = (
             "\n\n🔒 У вас подписка «Проводник» — "
             "доступны игры, отмеченные замком."
         )
-
-    is_provodnik = user["subscriber_level"] in ("provodnik", "host")
 
     await message.answer(
         f"🎲 <b>Привет, {u.first_name}!</b>\n\n"
@@ -144,6 +145,9 @@ ADMIN_HELP_TEXT = (
     "<code>/grant &lt;id&gt; provodnik</code> — выдать «Проводника»\n"
     "<code>/grant &lt;id&gt; passenger</code> — сделать пассажиром\n"
     "<code>/grant &lt;id&gt; guest</code> — сделать гостем\n\n"
+
+    "<b>Разовые посещения</b>\n"
+    "<code>/pending_visits</code> — заявки на разовое посещение\n\n"
 
     "<b>Пользователи</b>\n"
     "<code>/users</code> — список всех пользователей с уровнями\n\n"
@@ -208,6 +212,25 @@ async def cmd_pending(message: Message) -> None:
         username = f" (@{u['username']})" if u["username"] else ""
         lines.append(f"• <code>{u['telegram_id']}</code> — {name}{username}")
     lines.append("\nОдобрить: <code>/approve &lt;id&gt;</code>")
+    await message.answer("\n".join(lines))
+
+
+@router.message(Command("pending_visits"))
+async def cmd_pending_visits(message: Message) -> None:
+    if not is_admin(message.from_user.id):
+        return
+    visits = await list_pending_single_visits()
+    if not visits:
+        await message.answer("Заявок на разовое посещение нет.")
+        return
+    lines = ["💳 Заявки на разовое посещение:\n"]
+    for v in visits:
+        name = v["first_name"] or "Без имени"
+        username = f" (@{v['username']})" if v["username"] else ""
+        lines.append(
+            f"• <code>{v['id']}</code> — {name}{username} "
+            f"({fmt_date(v['date'])} • {v['location']})"
+        )
     await message.answer("\n".join(lines))
 
 

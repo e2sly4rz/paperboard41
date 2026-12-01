@@ -361,3 +361,66 @@ async def notify_wishlist_closed(
         f"Хост закрыл пункт «{game_title}»: {reason_text}."
     )
     await _safe_send(bot, user_id, text)
+
+async def notify_single_visit_request(
+    bot: Bot,
+    host_id: int,
+    admin_id: int,
+    *,
+    visit_id: int,
+    user_name: str,
+    user_username: str | None,
+    night_date: str,
+    night_location: str,
+    price: int,
+) -> None:
+    """Уведомляет хоста и админа о заявке на разовое посещение."""
+    username = f" (@{user_username})" if user_username else ""
+    text = (
+        f"💳 <b>Заявка на разовое посещение</b>\n\n"
+        f"👤 {user_name}{username}\n"
+        f"📅 {fmt_date(night_date)} • {night_location}\n"
+        f"💰 {price} ₽\n\n"
+        f"Подтвердите оплату:"
+    )
+    kb = InlineKeyboardBuilder()
+    kb.button(text="✅ Подтвердить",
+              callback_data=f"sv_approve:{visit_id}")
+    kb.button(text="❌ Отклонить",
+              callback_data=f"sv_reject:{visit_id}")
+    kb.adjust(1)
+    reply_markup = kb.as_markup()
+
+    for uid in {host_id, admin_id}:
+        if uid:
+            await _safe_send(bot, uid, text, reply_markup)
+
+
+async def notify_single_visit_approved(
+    bot: Bot,
+    user_id: int,
+    *,
+    night_date: str,
+    night_location: str,
+) -> None:
+    text = (
+        f"✅ <b>Разовое посещение подтверждено</b>\n\n"
+        f"📅 {fmt_date(night_date)} • {night_location}\n\n"
+        f"Теперь вы можете записываться на игры этой игротеки."
+    )
+    await _safe_send(bot, user_id, text)
+
+
+async def notify_single_visit_rejected(
+    bot: Bot,
+    user_id: int,
+    *,
+    night_date: str,
+    night_location: str,
+) -> None:
+    text = (
+        f"❌ <b>Заявка на разовое посещение отклонена</b>\n\n"
+        f"📅 {fmt_date(night_date)} • {night_location}\n\n"
+        f"Если это ошибка — напишите организатору."
+    )
+    await _safe_send(bot, user_id, text)

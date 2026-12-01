@@ -3,6 +3,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+from config import ADMIN_ID, SINGLE_VISIT_PRICE
 from database.db import db
 from database.queries import (
     list_upcoming_nights,
@@ -19,6 +20,8 @@ from database.queries import (
     find_session_conflict_for_user,
     can_register_for_night,
     list_cars,
+    create_single_visit,
+    get_single_visit,
 )
 from keyboards.menus import (
     nights_list,
@@ -32,6 +35,7 @@ from utils import is_host_or_admin, fmt_date, safe_edit
 from notifications import (
     notify_game_author_registration,
     notify_game_author_cancellation,
+    notify_single_visit_request,
 )
 
 router = Router()
@@ -81,6 +85,11 @@ async def show_night(call: CallbackQuery) -> None:
 
     free_label = "🆓 Бесплатная игротека" if night["is_free"] else "💰 Платная игротека"
 
+    user = await get_user(call.from_user.id)
+    sv = None
+    if user and user["subscriber_level"] == "guest" and not night["is_free"]:
+        sv = await get_single_visit(call.from_user.id, night_id)
+
     lines = [
         f"🎲 <b>Игротека {fmt_date(night['date'])}</b>",
         free_label,
@@ -89,6 +98,10 @@ async def show_night(call: CallbackQuery) -> None:
     ]
     if not can:
         lines.append(f"\nℹ️ {reason}")
+    if sv and sv["status"] == "pending":
+        lines.append("\n⏳ Заявка на разовое посещение ожидает подтверждения.")
+    if sv and sv["status"] == "approved":
+        lines.append("\n✅ Разовое посещение оплачено.")
     if poll:
         lines.append("\n📊 Хост собирает удобное время для игр.")
 
@@ -119,7 +132,6 @@ async def show_night(call: CallbackQuery) -> None:
             if s["free_slots"] <= 0:
                 markers += " ⛔"
 
-            # хост игры: автор сессии, иначе — хост ночи
             author_id = s.get("created_by_user_id")
             author_name = s.get("author_first_name")
             author_username = s.get("author_username")
@@ -154,6 +166,12 @@ async def show_night(call: CallbackQuery) -> None:
             builder.button(text=str(i), callback_data=f"session:{s['id']}")
         builder.adjust(5)
 
+    if sv is None and user and user["subscriber_level"] == "guest" and not night["is_free"]:
+        builder.row(InlineKeyboardButton(
+            text=f"💳 Разовое посещение — {SINGLE_VISIT_PRICE} ₽",
+            callback_data=f"sv_request:{night_id}",
+        ))
+
     if poll:
         builder.row(InlineKeyboardButton(
             text="⏰ Указать удобное время",
@@ -176,6 +194,49 @@ async def show_night(call: CallbackQuery) -> None:
         reply_markup=builder.as_markup(),
     )
     await call.answer()
+
+
+@router.callback_query(F.data.startswith("sv_request:"))
+async def single_visit_request(call: CallbackQuery) -> None:
+    night_id = int(call.data.split(":")[1])
+    night = await get_night(night_id)
+    if not night:
+        await call.answer("Игротека не найдена", show_alert=True)
+        return
+    if night["is_free"]:
+        await call.answer("Эта игротека бесплатная — оплата не нужна", show_alert=True)
+        return
+
+    user = await get_user(call.from_user.id)
+    if not user or user["subscriber_level"] != "guest":
+        await call.answer("Разовое посещение доступно только гостям", show_alert=True)
+        return
+
+    visit_id = await create_single_visit(call.from_user.id, night_id)
+    if visit_id is None:
+        await call.answer("Заявка уже создана", show_alert=True)
+        return
+
+    await call.answer("💳 Заявка отправлена. Ожидайте подтверждения.")
+
+    host_id = night["host_telegram_id"] or 0
+    user_name = f"{user['first_name'] or ''} {user['last_name'] or ''}".strip() or "Без имени"
+    user_username = user.get("username")
+
+    await notify_single_visit_request(
+        call.bot,
+        host_id,
+        ADMIN_ID,
+        visit_id=visit_id,
+        user_name=user_name,
+        user_username=user_username,
+        night_date=night["date"],
+        night_location=night["location"],
+        price=SINGLE_VISIT_PRICE,
+    )
+
+    # перерисовать карточку ночи, чтобы отобразить "⏳ Заявка ожидает"
+    await show_night(call)
 
 
 async def _render_session_card(call: CallbackQuery, session_id: int) -> None:
@@ -202,7 +263,6 @@ async def _render_session_card(call: CallbackQuery, session_id: int) -> None:
     taken = s["max_slots"] - s["free_slots"]
     free_label = "🆓 Бесплатная игротека" if s.get("is_free") else "💰 Платная игротека"
 
-    # хост
     author_id = s.get("created_by_user_id")
     author_name = s.get("author_first_name")
     author_username = s.get("author_username")
@@ -217,7 +277,6 @@ async def _render_session_card(call: CallbackQuery, session_id: int) -> None:
     else:
         host_label = None
 
-    # записанные
     regs = s.get("registrations", [])
     if not regs:
         players_block = (

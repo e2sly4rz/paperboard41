@@ -1,19 +1,20 @@
-from aiogram import F, Router
+from aiogram import Router, F
 from aiogram.types import CallbackQuery
 
 from database.queries import (
+    get_night,
+    list_all_upcoming_nights,
+    get_session,
     get_all_night_registrations,
     get_last_poll_for_night,
-    get_night,
-    get_session,
-    list_all_upcoming_nights,
+    list_single_visits_for_night,
 )
 from keyboards.menus import (
-    host_menu_empty,
     host_menu_with_nights,
+    host_menu_empty,
     host_night_card_with_poll,
 )
-from utils import fmt_date, is_admin, is_host_or_admin, safe_edit
+from utils import is_admin, is_host_or_admin, fmt_date, safe_edit
 
 from ._helpers import can_manage_night
 
@@ -111,6 +112,14 @@ async def night_card(call: CallbackQuery) -> None:
             lines.append("\n📊 Опрос о времени активен.")
         else:
             lines.append("\n📊 Опрос закрыт.")
+
+    pending_sv = await list_single_visits_for_night(night_id, "pending")
+    if pending_sv:
+        lines.append("\n💳 <b>Заявки на разовое посещение:</b>")
+        for sv in pending_sv:
+            name = sv["first_name"] or "Без имени"
+            username = f" (@{sv['username']})" if sv["username"] else ""
+            lines.append(f"• {name}{username} — заявка #{sv['id']}")
 
     if not sessions:
         lines.append("\n<i>В этой игротеке пока нет игр.</i>")

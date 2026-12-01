@@ -19,3 +19,4 @@ def _required(name: str) -> str:
 BOT_TOKEN = _required("BOT_TOKEN")
 ADMIN_ID = int(_required("ADMIN_ID"))
 DB_PATH = os.getenv("DB_PATH", "club.db")
+SINGLE_VISIT_PRICE = 350  # рублей

@@ -158,6 +158,27 @@ CREATE TABLE IF NOT EXISTS night_cars (
     FOREIGN KEY (game_night_id) REFERENCES game_nights(id) ON DELETE CASCADE
 );
 
+-- NEW: разовые посещения
+CREATE TABLE IF NOT EXISTS single_visits (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id        INTEGER NOT NULL,
+    game_night_id  INTEGER NOT NULL,
+    status         TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'approved', 'rejected')),
+    created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    approved_at    TIMESTAMP,
+    approved_by    INTEGER,
+    UNIQUE (user_id, game_night_id),
+    FOREIGN KEY (user_id) REFERENCES users(telegram_id),
+    FOREIGN KEY (game_night_id) REFERENCES game_nights(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_single_visits_night
+    ON single_visits(game_night_id, status);
+
+CREATE INDEX IF NOT EXISTS idx_single_visits_user
+    ON single_visits(user_id, status);
+
 CREATE UNIQUE INDEX IF NOT EXISTS idx_session_user
     ON registrations(session_id, user_telegram_id);
 

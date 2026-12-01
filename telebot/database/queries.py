@@ -443,11 +443,15 @@ async def can_register_for_night(
         return True, ""
 
     if level == "guest":
-        return (
-            False,
-            "Эта игротека платная — запись только для участников клуба "
-            "(Пассажир и выше).",
-        )
+        if await has_approved_single_visit(user_id, night_id):
+            # разовое посещение — как пассажир
+            pass
+        else:
+            return (
+                False,
+                "Эта игротека платная — запись только для участников клуба "
+                "(Пассажир и выше).",
+            )
 
     if not night["registration_open"]:
         return False, "Запись на эту игротеку ещё не открыта."
@@ -1439,3 +1443,141 @@ async def get_user_registrations_with_players(user_id: int) -> list[dict]:
         r["players"] = players_by_session.get(r["session_id"], [])
 
     return regs
+
+# ---------- Разовые посещения ----------
+
+async def create_single_visit(user_id: int, night_id: int) -> int | None:
+    """Создаёт заявку (pending). None — если уже есть заявка/доступ."""
+    async with db.conn.execute(
+        "SELECT 1 FROM single_visits WHERE user_id = ? AND game_night_id = ?",
+        (user_id, night_id),
+    ) as cur:
+        if await cur.fetchone() is not None:
+            return None
+    cur = await db.conn.execute(
+        """INSERT INTO single_visits (user_id, game_night_id, status)
+           VALUES (?, ?, 'pending')""",
+        (user_id, night_id),
+    )
+    await db.conn.commit()
+    return cur.lastrowid
+
+
+async def get_single_visit(user_id: int, night_id: int) -> dict | None:
+    async with db.conn.execute(
+        """SELECT * FROM single_visits
+           WHERE user_id = ? AND game_night_id = ?""",
+        (user_id, night_id),
+    ) as cur:
+        row = await cur.fetchone()
+        return dict(row) if row else None
+
+
+async def get_single_visit_by_id(visit_id: int) -> dict | None:
+    async with db.conn.execute(
+        "SELECT * FROM single_visits WHERE id = ?", (visit_id,)
+    ) as cur:
+        row = await cur.fetchone()
+        return dict(row) if row else None
+
+
+async def approve_single_visit(visit_id: int, approved_by: int) -> dict | None:
+    """Подтверждает заявку. Возвращает данные для уведомления."""
+    async with db.conn.execute(
+        """SELECT sv.user_id, sv.game_night_id,
+                  gn.date, gn.location
+           FROM single_visits sv
+           JOIN game_nights gn ON gn.id = sv.game_night_id
+           WHERE sv.id = ? AND sv.status = 'pending'""",
+        (visit_id,),
+    ) as cur:
+        row = await cur.fetchone()
+    if not row:
+        return None
+
+    await db.conn.execute(
+        """UPDATE single_visits
+           SET status = 'approved',
+               approved_at = CURRENT_TIMESTAMP,
+               approved_by = ?
+           WHERE id = ?""",
+        (approved_by, visit_id),
+    )
+    await db.conn.commit()
+    return {
+        "user_id": row["user_id"],
+        "game_night_id": row["game_night_id"],
+        "date": row["date"],
+        "location": row["location"],
+    }
+
+
+async def reject_single_visit(visit_id: int, rejected_by: int) -> dict | None:
+    async with db.conn.execute(
+        """SELECT sv.user_id, sv.game_night_id,
+                  gn.date, gn.location
+           FROM single_visits sv
+           JOIN game_nights gn ON gn.id = sv.game_night_id
+           WHERE sv.id = ? AND sv.status = 'pending'""",
+        (visit_id,),
+    ) as cur:
+        row = await cur.fetchone()
+    if not row:
+        return None
+
+    await db.conn.execute(
+        """UPDATE single_visits
+           SET status = 'rejected',
+               approved_at = CURRENT_TIMESTAMP,
+               approved_by = ?
+           WHERE id = ?""",
+        (rejected_by, visit_id),
+    )
+    await db.conn.commit()
+    return {
+        "user_id": row["user_id"],
+        "game_night_id": row["game_night_id"],
+        "date": row["date"],
+        "location": row["location"],
+    }
+
+
+async def list_single_visits_for_night(night_id: int,
+                                       status: str = "pending") -> list[dict]:
+    async with db.conn.execute(
+        """SELECT sv.id, sv.user_id, sv.status, sv.created_at,
+                  u.first_name, u.username
+           FROM single_visits sv
+           JOIN users u ON u.telegram_id = sv.user_id
+           WHERE sv.game_night_id = ? AND sv.status = ?
+           ORDER BY sv.created_at""",
+        (night_id, status),
+    ) as cur:
+        return [dict(r) for r in await cur.fetchall()]
+
+
+async def list_pending_single_visits() -> list[dict]:
+    """Все pending-заявки (для админа)."""
+    async with db.conn.execute(
+        """SELECT sv.id, sv.user_id, sv.game_night_id,
+                  sv.created_at,
+                  u.first_name, u.username,
+                  gn.date, gn.location
+           FROM single_visits sv
+           JOIN users u ON u.telegram_id = sv.user_id
+           JOIN game_nights gn ON gn.id = sv.game_night_id
+           WHERE sv.status = 'pending'
+           ORDER BY sv.created_at"""
+    ) as cur:
+        return [dict(r) for r in await cur.fetchall()]
+
+
+async def has_approved_single_visit(user_id: int, night_id: int) -> bool:
+    """Есть ли у пользователя подтверждённое разовое посещение на ночь."""
+    async with db.conn.execute(
+        """SELECT 1 FROM single_visits
+           WHERE user_id = ? AND game_night_id = ?
+             AND status = 'approved'""",
+        (user_id, night_id),
+    ) as cur:
+        return await cur.fetchone() is not None
