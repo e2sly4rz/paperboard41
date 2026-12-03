@@ -424,3 +424,30 @@ async def notify_single_visit_rejected(
         f"Если это ошибка — напишите организатору."
     )
     await _safe_send(bot, user_id, text)
+
+async def notify_night_cancellations(
+    bot: Bot,
+    initiator_id: int,
+    *,
+    date_str: str,
+    location: str,
+    games_by_author: dict[int, list[dict]],
+    player_name: str,
+) -> None:
+    """games_by_author: {author_id: [{game_title, time_start, time_end}, ...]}"""
+    for author_id, games in games_by_author.items():
+        if not author_id or author_id == initiator_id:
+            continue
+        lines = [
+            f"<b>Игрок снял все записи на игротеке</b>",
+            "",
+            f"📅 {fmt_date(date_str)} • {location}",
+            "",
+            f"Отменился: {player_name}",
+            "",
+            "Снятые игры:",
+        ]
+        for g in games:
+            time_range = f"{g['time_start']}–{g['time_end'] or '?'}"
+            lines.append(f"🎲 {g['game_title']} — {time_range}")
+        await _safe_send(bot, author_id, "\n".join(lines))

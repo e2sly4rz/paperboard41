@@ -1399,6 +1399,7 @@ async def get_user_registrations_with_players(user_id: int) -> list[dict]:
     async with db.conn.execute(
         """SELECT r.id AS reg_id,
                   gs.id AS session_id,
+                  gn.id AS night_id,
                   gs.time_start, gs.time_end,
                   gn.date, gn.location,
                   g.title, g.genre
@@ -1635,3 +1636,68 @@ async def list_recent_polls(limit: int = 10) -> list[dict]:
         (limit,),
     ) as cur:
         return [dict(r) for r in await cur.fetchall()]
+
+async def cancel_all_user_registrations_for_night(
+    user_id: int, night_id: int
+) -> list[dict]:
+    """Снимает все записи пользователя на ночь.
+
+    Возвращает список cancelled (как cancel_registration).
+    """
+    async with db.conn.execute(
+        """SELECT r.id AS reg_id, r.session_id,
+                  gs.time_start, gs.time_end,
+                  gs.max_slots,
+                  gs.created_by_user_id,
+                  g.title AS game_title,
+                  gn.date, gn.location
+           FROM registrations r
+           JOIN game_sessions gs ON gs.id = r.session_id
+           JOIN games g        ON g.id  = gs.game_id
+           JOIN game_nights gn ON gn.id = gs.game_night_id
+           WHERE r.user_telegram_id = ? AND gs.game_night_id = ?""",
+        (user_id, night_id),
+    ) as cur:
+        rows = [dict(r) for r in await cur.fetchall()]
+
+    result = []
+    for row in rows:
+        session_id = row["session_id"]
+        await db.conn.execute(
+            "DELETE FROM registrations WHERE id = ?", (row["reg_id"],)
+        )
+        await db.conn.execute(
+            "UPDATE game_sessions SET slots_taken = slots_taken - 1 WHERE id = ?",
+            (session_id,),
+        )
+        async with db.conn.execute(
+            "SELECT slots_taken FROM game_sessions WHERE id = ?",
+            (session_id,),
+        ) as cur:
+            r2 = await cur.fetchone()
+        result.append({
+            "session_id": session_id,
+            "game_title": row["game_title"],
+            "date": row["date"],
+            "location": row["location"],
+            "time_start": row["time_start"],
+            "time_end": row["time_end"],
+            "slots_taken": r2["slots_taken"] if r2 else 0,
+            "max_slots": row["max_slots"],
+            "created_by_user_id": row["created_by_user_id"],
+        })
+
+    await db.conn.commit()
+    return result
+
+async def delete_user_response_for_night(user_id: int, night_id: int) -> bool:
+    """Удаляет ответ пользователя на последний опрос ночи."""
+    poll = await get_last_poll_for_night(night_id)
+    if not poll:
+        return False
+    cur = await db.conn.execute(
+        "DELETE FROM availability_responses WHERE poll_id = ? AND user_id = ?",
+        (poll["id"], user_id),
+    )
+    await db.conn.commit()
+    return cur.rowcount > 0

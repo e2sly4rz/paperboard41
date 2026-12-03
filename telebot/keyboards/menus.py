@@ -414,3 +414,33 @@ def car_sessions_picker(car_id: int, sessions: list[dict]) -> InlineKeyboardMark
     kb.button(text="⬅️ Отмена", callback_data=f"host_car:{car_id}")
     kb.adjust(1)
     return kb.as_markup()
+
+def my_games_with_actions(groups: list[dict]) -> InlineKeyboardMarkup:
+    """groups: [{"night_id": ..., "date": ..., "location": ...,
+                 "items": [{"reg_id": ..., "time_start": ...,
+                            "time_end": ..., "title": ...}, ...]}, ...]"""
+    kb = InlineKeyboardBuilder()
+    for g in groups:
+        kb.button(
+            text=f"🗑 Снять все: {_fmt_date(g['date'])} • {g['location']}",
+            callback_data=f"cancel_night:{g['night_id']}",
+        )
+        for r in g["items"]:
+            kb.button(
+                text=f"❌ {r['time_start']} — {r['title']}",
+                callback_data=f"cancel_reg:{r['reg_id']}",
+            )
+    kb.button(text="⬅️ Назад", callback_data="back_main")
+    kb.adjust(1)
+    return kb.as_markup()
+
+
+def confirm_cancel_night(night_id: int, count: int) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    kb.button(
+        text=f"✅ Да, снять все ({count})",
+        callback_data=f"cancel_night_yes:{night_id}",
+    )
+    kb.button(text="❌ Нет", callback_data="my_games")
+    kb.adjust(1)
+    return kb.as_markup()
