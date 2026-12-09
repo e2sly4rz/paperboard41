@@ -147,6 +147,23 @@ CREATE TABLE IF NOT EXISTS wishlist_items (
     FOREIGN KEY (game_id) REFERENCES games(id)
 );
 
+-- NEW: заявки на подписку
+CREATE TABLE IF NOT EXISTS subscription_requests (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id         INTEGER NOT NULL,
+    requested_level TEXT NOT NULL
+        CHECK (requested_level IN ('provodnik', 'passenger')),
+    status          TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'approved', 'rejected')),
+    created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    approved_at     TIMESTAMP,
+    approved_by     INTEGER,
+    FOREIGN KEY (user_id) REFERENCES users(telegram_id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sub_req_pending
+    ON subscription_requests(user_id) WHERE status = 'pending';
+
 -- NEW: вагоны (столы)
 CREATE TABLE IF NOT EXISTS night_cars (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -323,6 +340,12 @@ async def _run_migrations() -> None:
         "CREATE INDEX IF NOT EXISTS idx_sessions_created_by "
         "ON game_sessions(created_by_user_id)"
     )
+
+    # NEW: подписки
+    if not await _column_exists("users", "subscriber_until"):
+        await db.conn.execute(
+            "ALTER TABLE users ADD COLUMN subscriber_until TIMESTAMP"
+        )
 
     await db.conn.commit()
 

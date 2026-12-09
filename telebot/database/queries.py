@@ -25,7 +25,30 @@ async def get_user(telegram_id: int) -> dict | None:
         "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
     ) as cur:
         row = await cur.fetchone()
-        return dict(row) if row else None
+    if not row:
+        return None
+    user = dict(row)
+
+    # NEW: авто-снижение при истечении
+    until = user.get("subscriber_until")
+    if (until and user["subscriber_level"] in ("provodnik", "passenger")):
+        try:
+            dt = datetime.fromisoformat(until)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=UTC)
+            if dt < club_now():
+                await db.conn.execute(
+                    "UPDATE users SET subscriber_level = 'guest', "
+                    "subscriber_until = NULL WHERE telegram_id = ?",
+                    (telegram_id,),
+                )
+                await db.conn.commit()
+                user["subscriber_level"] = "guest"
+                user["subscriber_until"] = None
+        except (ValueError, TypeError):
+            pass
+
+    return user
 
 
 async def set_user_level(telegram_id: int, level: str) -> None:
@@ -1701,3 +1724,231 @@ async def delete_user_response_for_night(user_id: int, night_id: int) -> bool:
     )
     await db.conn.commit()
     return cur.rowcount > 0
+
+# ---------- Подписки ----------
+
+SUBSCRIPTION_DAYS = 30
+
+
+async def set_subscription(user_id: int, level: str,
+                           until: str | None) -> None:
+    """Устанавливает уровень и дату окончания подписки."""
+    await db.conn.execute(
+        "UPDATE users SET subscriber_level = ?, subscriber_until = ? "
+        "WHERE telegram_id = ?",
+        (level, until, user_id),
+    )
+    await db.conn.commit()
+
+
+async def get_subscription(user_id: int) -> dict | None:
+    """Уровень + дата окончания + дней осталось."""
+    user = await get_user(user_id)
+    if not user:
+        return None
+    until = user.get("subscriber_until")
+    days_left = None
+    if until:
+        try:
+            dt = datetime.fromisoformat(until)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=UTC)
+            delta = dt - club_now()
+            days_left = max(0, delta.days)
+        except (ValueError, TypeError):
+            pass
+    return {
+        "level": user["subscriber_level"],
+        "until": until,
+        "days_left": days_left,
+    }
+
+
+async def expire_user_subscription(user_id: int) -> bool:
+    """Если подписка истекла — снижает до guest. True — если снизил."""
+    user = await get_user(user_id)
+    if not user:
+        return False
+    until = user.get("subscriber_until")
+    if not until:
+        return False
+    if user["subscriber_level"] not in ("provodnik", "passenger"):
+        return False
+    try:
+        dt = datetime.fromisoformat(until)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+    except (ValueError, TypeError):
+        return False
+    if dt >= club_now():
+        return False
+
+    await db.conn.execute(
+        "UPDATE users SET subscriber_level = 'guest', subscriber_until = NULL "
+        "WHERE telegram_id = ?",
+        (user_id,),
+    )
+    await db.conn.commit()
+    return True
+
+
+async def expire_all_subscriptions() -> list[int]:
+    """Снижает всех истёкших до guest. Возвращает список user_id."""
+    async with db.conn.execute(
+        """SELECT telegram_id FROM users
+           WHERE subscriber_level IN ('provodnik', 'passenger')
+             AND subscriber_until IS NOT NULL
+             AND subscriber_until < CURRENT_TIMESTAMP"""
+    ) as cur:
+        rows = [dict(r) for r in await cur.fetchall()]
+
+    ids = [r["telegram_id"] for r in rows]
+    if not ids:
+        return []
+
+    placeholders = ",".join("?" * len(ids))
+    await db.conn.execute(
+        f"UPDATE users SET subscriber_level = 'guest', subscriber_until = NULL "
+        f"WHERE telegram_id IN ({placeholders})",
+        ids,
+    )
+    await db.conn.commit()
+    return ids
+
+
+async def list_expiring_subscriptions(days: int) -> list[dict]:
+    """Пользователи с подпиской, истекающей через N дней."""
+    async with db.conn.execute(
+        """SELECT telegram_id, first_name, username,
+                  subscriber_level, subscriber_until
+           FROM users
+           WHERE subscriber_level IN ('provodnik', 'passenger')
+             AND subscriber_until IS NOT NULL
+             AND date(subscriber_until) = date('now', ?)""",
+        (f"+{days} days",),
+    ) as cur:
+        return [dict(r) for r in await cur.fetchall()]
+
+
+async def create_subscription_request(user_id: int, level: str) -> int | None:
+    """Создаёт заявку. None — если уже есть pending."""
+    if level not in ("provodnik", "passenger"):
+        return None
+    async with db.conn.execute(
+        "SELECT 1 FROM subscription_requests "
+        "WHERE user_id = ? AND status = 'pending'",
+        (user_id,),
+    ) as cur:
+        if await cur.fetchone() is not None:
+            return None
+    cur = await db.conn.execute(
+        """INSERT INTO subscription_requests (user_id, requested_level, status)
+           VALUES (?, ?, 'pending')""",
+        (user_id, level),
+    )
+    await db.conn.commit()
+    return cur.lastrowid
+
+
+async def get_pending_subscription_request(user_id: int) -> dict | None:
+    async with db.conn.execute(
+        """SELECT * FROM subscription_requests
+           WHERE user_id = ? AND status = 'pending'
+           ORDER BY id DESC LIMIT 1""",
+        (user_id,),
+    ) as cur:
+        row = await cur.fetchone()
+        return dict(row) if row else None
+
+
+async def approve_subscription_request(req_id: int,
+                                       approved_by: int) -> dict | None:
+    """Одобряет заявку. Возвращает данные для уведомления."""
+    async with db.conn.execute(
+        """SELECT sr.user_id, sr.requested_level,
+                  u.subscriber_level AS current_level,
+                  u.subscriber_until AS current_until
+           FROM subscription_requests sr
+           JOIN users u ON u.telegram_id = sr.user_id
+           WHERE sr.id = ? AND sr.status = 'pending'""",
+        (req_id,),
+    ) as cur:
+        row = await cur.fetchone()
+    if not row:
+        return None
+
+    user_id = row["user_id"]
+    requested = row["requested_level"]
+    current = row["current_level"]
+    current_until = row["current_until"]
+
+    now = club_now()
+    new_until = now + timedelta(days=SUBSCRIPTION_DAYS)
+
+    if requested == current and current_until:
+        # продление — от текущей даты
+        try:
+            dt = datetime.fromisoformat(current_until)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=UTC)
+            new_until = dt + timedelta(days=SUBSCRIPTION_DAYS)
+        except (ValueError, TypeError):
+            new_until = now + timedelta(days=SUBSCRIPTION_DAYS)
+    # иначе (новая/повышение/понижение) — now + 30
+
+    await db.conn.execute(
+        "UPDATE users SET subscriber_level = ?, subscriber_until = ? "
+        "WHERE telegram_id = ?",
+        (requested, new_until.isoformat(), user_id),
+    )
+    await db.conn.execute(
+        """UPDATE subscription_requests
+           SET status = 'approved',
+               approved_at = CURRENT_TIMESTAMP,
+               approved_by = ?
+           WHERE id = ?""",
+        (approved_by, req_id),
+    )
+    await db.conn.commit()
+
+    return {
+        "user_id": user_id,
+        "level": requested,
+        "until": new_until.isoformat(),
+    }
+
+
+async def reject_subscription_request(req_id: int,
+                                      rejected_by: int) -> dict | None:
+    async with db.conn.execute(
+        """SELECT user_id FROM subscription_requests
+           WHERE id = ? AND status = 'pending'""",
+        (req_id,),
+    ) as cur:
+        row = await cur.fetchone()
+    if not row:
+        return None
+
+    await db.conn.execute(
+        """UPDATE subscription_requests
+           SET status = 'rejected',
+               approved_at = CURRENT_TIMESTAMP,
+               approved_by = ?
+           WHERE id = ?""",
+        (rejected_by, req_id),
+    )
+    await db.conn.commit()
+    return {"user_id": row["user_id"]}
+
+
+async def list_pending_subscription_requests() -> list[dict]:
+    async with db.conn.execute(
+        """SELECT sr.id, sr.user_id, sr.requested_level, sr.created_at,
+                  u.first_name, u.username, u.subscriber_level,
+                  u.subscriber_until
+           FROM subscription_requests sr
+           JOIN users u ON u.telegram_id = sr.user_id
+           WHERE sr.status = 'pending'
+           ORDER BY sr.created_at"""
+    ) as cur:
+        return [dict(r) for r in await cur.fetchall()]

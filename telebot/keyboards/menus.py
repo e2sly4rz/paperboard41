@@ -18,6 +18,7 @@ def main_menu(is_host: bool, user_id: int | None = None,
     kb = InlineKeyboardBuilder()
     kb.button(text="📅 Расписание", callback_data="schedule")
     kb.button(text="🎲 Мои записи", callback_data="my_games")
+    kb.button(text="👤 Подписка", callback_data="subscription")
     if is_provodnik or is_host:
         kb.button(text="⭐ Вишлист", callback_data="wishlist")
     if is_host:
@@ -442,5 +443,33 @@ def confirm_cancel_night(night_id: int, count: int) -> InlineKeyboardMarkup:
         callback_data=f"cancel_night_yes:{night_id}",
     )
     kb.button(text="❌ Нет", callback_data="my_games")
+    kb.adjust(1)
+    return kb.as_markup()
+
+# ---------- Подписка ----------
+
+def subscription_card(level: str, until: str | None,
+                      days_left: int | None,
+                      has_pending: bool) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+
+    if has_pending:
+        kb.button(text="⏳ Заявка на рассмотрении", callback_data="noop")
+    else:
+        if level == "guest":
+            kb.button(text="Оформить «Пассажир» (30 дней)",
+                      callback_data="sub_request:passenger")
+            kb.button(text="Оформить «Проводник» (30 дней)",
+                      callback_data="sub_request:provodnik")
+        elif level == "passenger":
+            kb.button(text="🔄 Продлить «Пассажир»",
+                      callback_data="sub_request:passenger")
+            kb.button(text="⬆️ Повысить до «Проводник»",
+                      callback_data="sub_request:provodnik")
+        elif level == "provodnik":
+            kb.button(text="🔄 Продлить «Проводник»",
+                      callback_data="sub_request:provodnik")
+
+    kb.button(text="⬅️ Назад", callback_data="back_main")
     kb.adjust(1)
     return kb.as_markup()

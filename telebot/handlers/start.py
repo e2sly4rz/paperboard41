@@ -151,6 +151,9 @@ ADMIN_HELP_TEXT = (
     "<code>/grant &lt;id&gt; passenger</code> — сделать пассажиром\n"
     "<code>/grant &lt;id&gt; guest</code> — сделать гостем\n\n"
 
+    "<b>Подписки</b>\n"
+    "<code>/pending_subs</code> — заявки на подписку\n\n"
+
     "<b>Опросы</b>\n"
     "<code>/polls</code> — последние опросы (poll_id)\n"
     "<code>/delete_response &lt;poll_id&gt; &lt;user_id&gt;</code> — удалить ответ\n\n"

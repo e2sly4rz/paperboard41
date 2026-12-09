@@ -16,8 +16,14 @@ from database.queries import (
     log_day_notification,
     mark_passenger_notified,
     was_day_notification_sent,
+    expire_all_subscriptions,
+    list_expiring_subscriptions,
 )
-from notifications import notify_registration_opened
+from notifications import (
+    notify_registration_opened,
+    notify_subscription_expiring,
+    notify_subscription_expired,
+)
 from utils import fmt_date
 
 _TZ = ZoneInfo(CLUB_TIMEZONE)
@@ -179,6 +185,18 @@ def start_scheduler(bot: Bot) -> None:
         coalesce=True,
     )
 
+    scheduler.add_job(
+        check_subscription_notifications,
+        trigger="cron",
+        hour=10,
+        minute=0,
+        args=[bot],
+        id="check_subscriptions",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+
     scheduler.start()
     logging.info(
         "Планировщик напоминаний и уведомлений запущен "
@@ -191,3 +209,28 @@ def stop_scheduler() -> None:
     if scheduler.running:
         scheduler.shutdown(wait=False)
         logging.info("Планировщик напоминаний остановлен")
+
+async def check_subscription_notifications(bot: Bot) -> None:
+    """Уведомления за 7 / 1 день + авто-снижение."""
+    # 1. авто-снижение (на случай, если пользователь не заходил)
+    expired_ids = await expire_all_subscriptions()
+    for uid in expired_ids:
+        try:
+            await notify_subscription_expired(bot, uid)
+        except Exception:
+            pass
+
+    # 2. за 7 дней
+    for days in (7, 1):
+        users = await list_expiring_subscriptions(days)
+        for u in users:
+            try:
+                await notify_subscription_expiring(
+                    bot,
+                    u["telegram_id"],
+                    level=u["subscriber_level"],
+                    until=u["subscriber_until"],
+                    days_left=days,
+                )
+            except Exception:
+                pass

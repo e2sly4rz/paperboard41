@@ -9,6 +9,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from database.db import db
 from database.queries import get_game, get_night
 from utils import fmt_date
+from datetime import datetime
 
 
 async def _safe_send(bot: Bot, user_id: int, text: str,
@@ -451,3 +452,106 @@ async def notify_night_cancellations(
             time_range = f"{g['time_start']}–{g['time_end'] or '?'}"
             lines.append(f"🎲 {g['game_title']} — {time_range}")
         await _safe_send(bot, author_id, "\n".join(lines))
+
+async def notify_subscription_request(
+    bot: Bot,
+    admin_id: int,
+    *,
+    req_id: int,
+    user_name: str,
+    user_username: str | None,
+    requested_level: str,
+    current_level: str,
+    current_until: str | None,
+) -> None:
+    username = f" (@{user_username})" if user_username else ""
+    level_ru = "Проводник" if requested_level == "provodnik" else "Пассажир"
+    cur_ru = {
+        "host": "Хост", "provodnik": "Проводник",
+        "passenger": "Пассажир", "guest": "Гость",
+    }.get(current_level, current_level)
+
+    until_str = ""
+    if current_until:
+        try:
+            dt = datetime.fromisoformat(current_until)
+            until_str = f" (до {dt.strftime('%d.%m.%Y')})"
+        except (ValueError, TypeError):
+            pass
+
+    text = (
+        f"👤 <b>Заявка на подписку</b>\n\n"
+        f"Пользователь: {user_name}{username}\n"
+        f"Сейчас: {cur_ru}{until_str}\n"
+        f"Запрашивает: <b>{level_ru}</b> (30 дней)\n\n"
+        f"Подтвердите:"
+    )
+    kb = InlineKeyboardBuilder()
+    kb.button(text="✅ Подтвердить",
+              callback_data=f"sub_approve:{req_id}")
+    kb.button(text="❌ Отклонить",
+              callback_data=f"sub_reject:{req_id}")
+    kb.adjust(1)
+    await _safe_send(bot, admin_id, text, kb.as_markup())
+
+
+async def notify_subscription_approved(
+    bot: Bot,
+    user_id: int,
+    *,
+    level: str,
+    until: str,
+) -> None:
+    level_ru = "Проводник" if level == "provodnik" else "Пассажир"
+    try:
+        dt = datetime.fromisoformat(until)
+        until_str = dt.strftime("%d.%m.%Y")
+    except (ValueError, TypeError):
+        until_str = until
+    text = (
+        f"✅ <b>Подписка оформлена</b>\n\n"
+        f"Уровень: <b>{level_ru}</b>\n"
+        f"Действует до: {until_str}"
+    )
+    await _safe_send(bot, user_id, text)
+
+
+async def notify_subscription_rejected(bot: Bot, user_id: int) -> None:
+    text = (
+        f"❌ <b>Заявка на подписку отклонена</b>\n\n"
+        f"Если это ошибка — напишите организатору."
+    )
+    await _safe_send(bot, user_id, text)
+
+
+async def notify_subscription_expiring(
+    bot: Bot,
+    user_id: int,
+    *,
+    level: str,
+    until: str,
+    days_left: int,
+) -> None:
+    level_ru = "Проводник" if level == "provodnik" else "Пассажир"
+    try:
+        dt = datetime.fromisoformat(until)
+        until_str = dt.strftime("%d.%m.%Y")
+    except (ValueError, TypeError):
+        until_str = until
+    text = (
+        f"⏳ <b>Подписка истекает</b>\n\n"
+        f"Уровень: {level_ru}\n"
+        f"Действует до: {until_str} "
+        f"(осталось {days_left} дн.)\n\n"
+        f"Продлить: «👤 Подписка» в главном меню."
+    )
+    await _safe_send(bot, user_id, text)
+
+
+async def notify_subscription_expired(bot: Bot, user_id: int) -> None:
+    text = (
+        f"❌ <b>Подписка истекла</b>\n\n"
+        f"Уровень снижен до Гостя.\n\n"
+        f"Оформить новую: «👤 Подписка» в главном меню."
+    )
+    await _safe_send(bot, user_id, text)
