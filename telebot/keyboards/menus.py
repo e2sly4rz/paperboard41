@@ -3,7 +3,11 @@ from datetime import datetime
 from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from config import ADMIN_ID
+from config import (
+    ADMIN_ID,
+    SUBSCRIPTION_PRICE_PASSENGER,
+    SUBSCRIPTION_PRICE_PROVODNIK,
+)
 
 
 def _fmt_date(iso_date: str) -> str:
@@ -448,6 +452,7 @@ def confirm_cancel_night(night_id: int, count: int) -> InlineKeyboardMarkup:
 
 # ---------- Подписка ----------
 
+
 def subscription_card(level: str, until: str | None,
                       days_left: int | None,
                       has_pending: bool) -> InlineKeyboardMarkup:
@@ -457,18 +462,28 @@ def subscription_card(level: str, until: str | None,
         kb.button(text="⏳ Заявка на рассмотрении", callback_data="noop")
     else:
         if level == "guest":
-            kb.button(text="Оформить «Пассажир» (30 дней)",
-                      callback_data="sub_request:passenger")
-            kb.button(text="Оформить «Проводник» (30 дней)",
-                      callback_data="sub_request:provodnik")
+            kb.button(
+                text=f"Оформить «Пассажир» — {SUBSCRIPTION_PRICE_PASSENGER} ₽",
+                callback_data="sub_request:passenger",
+            )
+            kb.button(
+                text=f"Оформить «Проводник» — {SUBSCRIPTION_PRICE_PROVODNIK} ₽",
+                callback_data="sub_request:provodnik",
+            )
         elif level == "passenger":
-            kb.button(text="🔄 Продлить «Пассажир»",
-                      callback_data="sub_request:passenger")
-            kb.button(text="⬆️ Повысить до «Проводник»",
-                      callback_data="sub_request:provodnik")
+            kb.button(
+                text=f"🔄 Продлить «Пассажир» — {SUBSCRIPTION_PRICE_PASSENGER} ₽",
+                callback_data="sub_request:passenger",
+            )
+            kb.button(
+                text=f"⬆️ Повысить до «Проводник» — {SUBSCRIPTION_PRICE_PROVODNIK} ₽",
+                callback_data="sub_request:provodnik",
+            )
         elif level == "provodnik":
-            kb.button(text="🔄 Продлить «Проводник»",
-                      callback_data="sub_request:provodnik")
+            kb.button(
+                text=f"🔄 Продлить «Проводник» — {SUBSCRIPTION_PRICE_PROVODNIK} ₽",
+                callback_data="sub_request:provodnik",
+            )
 
     kb.button(text="⬅️ Назад", callback_data="back_main")
     kb.adjust(1)

@@ -5,7 +5,14 @@ from aiogram.types import CallbackQuery
 from aiogram.filters import Command
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from config import ADMIN_ID
+from config import (
+    ADMIN_ID,
+    SINGLE_VISIT_PAYMENT_PHONE,
+    SINGLE_VISIT_PAYMENT_BANK,
+    SUBSCRIPTION_PRICE_PASSENGER,
+    SUBSCRIPTION_PRICE_PROVODNIK,
+)
+
 from database.queries import (
     get_user,
     get_subscription,
@@ -84,6 +91,12 @@ async def show_subscription(call: CallbackQuery) -> None:
         lines.append("")
         lines.append(f"<b>Преимущества:</b>\n• {benefits}")
 
+    # цены
+    lines.append("")
+    lines.append("<b>Стоимость (30 дней):</b>")
+    lines.append(f"• Пассажир — {SUBSCRIPTION_PRICE_PASSENGER} ₽")
+    lines.append(f"• Проводник — {SUBSCRIPTION_PRICE_PROVODNIK} ₽")
+
     if pending:
         req_level = pending["requested_level"]
         req_label = LEVEL_LABEL.get(req_level, req_level)
@@ -117,6 +130,24 @@ async def subscription_request(call: CallbackQuery) -> None:
         return
 
     await call.answer("📨 Заявка отправлена")
+
+    level_ru = "Проводник" if level == "provodnik" else "Пассажир"
+    if level == "provodnik":
+        price = SUBSCRIPTION_PRICE_PROVODNIK
+    else:
+        price = SUBSCRIPTION_PRICE_PASSENGER
+
+    await call.bot.send_message(
+        call.from_user.id,
+        f"💳 <b>Реквизиты для оплаты</b>\n\n"
+        f"Уровень: <b>{level_ru}</b> (30 дней)\n"
+        f"💰 Сумма: <b>{price} ₽</b>\n\n"
+        f"📱 Перевод по номеру: <code>{SINGLE_VISIT_PAYMENT_PHONE}</code>\n"
+        f"🏦 Банк: {SINGLE_VISIT_PAYMENT_BANK}\n\n"
+        f"После оплаты админ проверит платёж и подтвердит подписку.\n\n"
+        f"<i>Заявка #{req_id}</i>",
+        parse_mode="HTML",
+    )
 
     user = await get_user(call.from_user.id)
     user_name = f"{user['first_name'] or ''} {user['last_name'] or ''}".strip() or "Без имени"

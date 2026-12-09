@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from datetime import datetime
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
@@ -7,9 +8,8 @@ from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from database.db import db
-from database.queries import get_game, get_night
+from database.queries import get_night, get_game
 from utils import fmt_date
-from datetime import datetime
 
 
 async def _safe_send(bot: Bot, user_id: int, text: str,
@@ -293,6 +293,37 @@ async def notify_game_author_cancellation(
     await _safe_send(bot, author_id, text)
 
 
+async def notify_night_cancellations(
+    bot: Bot,
+    initiator_id: int,
+    *,
+    date_str: str,
+    location: str,
+    games_by_author: dict[int, list[dict]],
+    player_name: str,
+) -> None:
+    """Одно уведомление автору: игрок снял все записи на игротеке.
+
+    games_by_author: {author_id: [{game_title, time_start, time_end}, ...]}.
+    """
+    for author_id, games in games_by_author.items():
+        if not author_id or author_id == initiator_id:
+            continue
+        lines = [
+            "<b>Игрок снял все записи на игротеке</b>",
+            "",
+            f"📅 {fmt_date(date_str)} • {location}",
+            "",
+            f"Отменился: {player_name}",
+            "",
+            "Снятые игры:",
+        ]
+        for g in games:
+            time_range = f"{g['time_start']}–{g['time_end'] or '?'}"
+            lines.append(f"🎲 {g['game_title']} — {time_range}")
+        await _safe_send(bot, author_id, "\n".join(lines))
+
+
 async def notify_registration_opened(
     bot: Bot,
     users: list[dict],
@@ -341,6 +372,9 @@ async def notify_registration_opened(
         reply_markup=reply_markup,
     )
 
+
+# ---------- Вишлист ----------
+
 async def notify_wishlist_closed(
     bot: Bot,
     user_id: int,
@@ -348,10 +382,7 @@ async def notify_wishlist_closed(
     game_title: str,
     reason: str,
 ) -> None:
-    """Уведомляет проводника, что хост закрыл пункт вишлиста.
-
-    reason: 'played' | 'irrelevant' (расширяемо).
-    """
+    """Уведомляет проводника, что хост закрыл пункт вишлиста."""
     reason_text = {
         "played": "поиграл",
         "irrelevant": "неактуально",
@@ -362,6 +393,9 @@ async def notify_wishlist_closed(
         f"Хост закрыл пункт «{game_title}»: {reason_text}."
     )
     await _safe_send(bot, user_id, text)
+
+
+# ---------- Разовые посещения ----------
 
 async def notify_single_visit_request(
     bot: Bot,
@@ -426,32 +460,8 @@ async def notify_single_visit_rejected(
     )
     await _safe_send(bot, user_id, text)
 
-async def notify_night_cancellations(
-    bot: Bot,
-    initiator_id: int,
-    *,
-    date_str: str,
-    location: str,
-    games_by_author: dict[int, list[dict]],
-    player_name: str,
-) -> None:
-    """games_by_author: {author_id: [{game_title, time_start, time_end}, ...]}"""
-    for author_id, games in games_by_author.items():
-        if not author_id or author_id == initiator_id:
-            continue
-        lines = [
-            f"<b>Игрок снял все записи на игротеке</b>",
-            "",
-            f"📅 {fmt_date(date_str)} • {location}",
-            "",
-            f"Отменился: {player_name}",
-            "",
-            "Снятые игры:",
-        ]
-        for g in games:
-            time_range = f"{g['time_start']}–{g['time_end'] or '?'}"
-            lines.append(f"🎲 {g['game_title']} — {time_range}")
-        await _safe_send(bot, author_id, "\n".join(lines))
+
+# ---------- Подписки ----------
 
 async def notify_subscription_request(
     bot: Bot,
@@ -463,6 +473,7 @@ async def notify_subscription_request(
     requested_level: str,
     current_level: str,
     current_until: str | None,
+    price: int,
 ) -> None:
     username = f" (@{user_username})" if user_username else ""
     level_ru = "Проводник" if requested_level == "provodnik" else "Пассажир"
@@ -483,7 +494,8 @@ async def notify_subscription_request(
         f"👤 <b>Заявка на подписку</b>\n\n"
         f"Пользователь: {user_name}{username}\n"
         f"Сейчас: {cur_ru}{until_str}\n"
-        f"Запрашивает: <b>{level_ru}</b> (30 дней)\n\n"
+        f"Запрашивает: <b>{level_ru}</b> (30 дней)\n"
+        f"💰 Сумма: <b>{price} ₽</b>\n\n"
         f"Подтвердите:"
     )
     kb = InlineKeyboardBuilder()
