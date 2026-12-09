@@ -156,12 +156,12 @@ def host_sessions_list(night_id: int, sessions: list[dict],
                        user_id: int | None = None) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     for s in sessions:
-        can_delete = (
+        can_edit = (
             can_delete_all
             or (user_id is not None and s.get("created_by_user_id") == user_id)
         )
-        prefix = "🗑" if can_delete else "•"
-        callback = f"hs_del:{s['id']}" if can_delete else "noop"
+        prefix = "✏️" if can_edit else "•"
+        callback = f"hs_edit:{s['id']}" if can_edit else "noop"
         kb.button(
             text=f"{prefix} {s['time_start']} — {s['game_title']} "
                  f"({s['slots_taken']}/{s['max_slots']})",

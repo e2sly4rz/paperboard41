@@ -926,6 +926,41 @@ async def delete_session(session_id: int) -> None:
     await db.conn.execute("DELETE FROM game_sessions WHERE id = ?", (session_id,))
     await db.conn.commit()
 
+async def update_session_max_slots(session_id: int, max_slots: int) -> tuple[bool, str]:
+    """Обновляет max_slots. Возвращает (ok, reason).
+
+    Проверки:
+    - сессия существует;
+    - max_slots >= slots_taken;
+    - max_slots <= games.max_players (если задан).
+    """
+    async with db.conn.execute(
+        """SELECT gs.slots_taken, g.max_players
+           FROM game_sessions gs
+           JOIN games g ON g.id = gs.game_id
+           WHERE gs.id = ?""",
+        (session_id,),
+    ) as cur:
+        row = await cur.fetchone()
+    if not row:
+        return False, "Сессия не найдена."
+
+    slots_taken = row["slots_taken"] or 0
+    max_players = row["max_players"]
+
+    if max_slots < slots_taken:
+        return False, f"Уже записано {slots_taken} чел. — нельзя меньше."
+
+    if max_players and max_slots > max_players:
+        return False, f"По правилам игры — не больше {max_players}."
+
+    await db.conn.execute(
+        "UPDATE game_sessions SET max_slots = ? WHERE id = ?",
+        (max_slots, session_id),
+    )
+    await db.conn.commit()
+    return True, ""
+
 
 async def count_registrations_for_night(night_id: int) -> int:
     async with db.conn.execute(

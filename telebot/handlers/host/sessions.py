@@ -1,8 +1,11 @@
 from datetime import datetime
 
+from utils import is_admin, is_host_or_admin, fmt_date, safe_edit
+
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
+from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from database.db import db
 from database.queries import (
@@ -16,6 +19,7 @@ from database.queries import (
     get_session,
     get_session_registrations_full,
     search_games,
+    update_session_max_slots,
 )
 from keyboards.menus import (
     confirm_delete_session,
@@ -32,7 +36,10 @@ from notifications import (
     notify_registrants_deleted,
     notify_session_deleted,
 )
-from states.states import AddSessionToNight
+from states.states import (
+    AddSessionToNight,
+    EditSessionSlots,
+)
 from utils import fmt_date, is_admin, is_host_or_admin
 
 from ._helpers import add_minutes, can_delete_session, can_manage_night
@@ -235,6 +242,124 @@ async def session_delete_confirm_yes(call: CallbackQuery) -> None:
             ),
         )
     await call.answer("Игра удалена")
+
+@router.callback_query(F.data.startswith("hs_edit:"))
+async def session_edit(call: CallbackQuery) -> None:
+    session_id = int(call.data.split(":")[1])
+
+    async with db.conn.execute(
+        """SELECT gs.game_night_id, gs.slots_taken, gs.max_slots,
+                  gs.created_by_user_id, g.title
+           FROM game_sessions gs
+           JOIN games g ON g.id = gs.game_id
+           WHERE gs.id = ?""",
+        (session_id,),
+    ) as cur:
+        row = await cur.fetchone()
+    if not row:
+        await call.answer("Сессия не найдена", show_alert=True)
+        return
+
+    night_id = row["game_night_id"]
+    night = await get_night(night_id)
+    if not await can_delete_session(call.from_user.id, session_id, night):
+        await call.answer("Нет доступа", show_alert=True)
+        return
+
+    kb = InlineKeyboardBuilder()
+    kb.button(
+        text="✏️ Изменить кол-во игроков",
+        callback_data=f"hs_slots:{session_id}",
+    )
+    kb.button(
+        text="🗑 Удалить игру",
+        callback_data=f"hs_del:{session_id}",
+    )
+    kb.button(
+        text="⬅️ К списку",
+        callback_data=f"hn_sessions:{night_id}",
+    )
+    kb.adjust(1)
+
+    await safe_edit(
+        call.message,
+        f"🎲 <b>{row['title']}</b>\n\n"
+        f"Занято: {row['slots_taken']} из {row['max_slots']}\n\n"
+        f"Что сделать?",
+        parse_mode="HTML",
+        reply_markup=kb.as_markup(),
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("hs_slots:"))
+async def session_slots_edit(call: CallbackQuery, state: FSMContext) -> None:
+    session_id = int(call.data.split(":")[1])
+
+    async with db.conn.execute(
+        """SELECT gs.game_night_id, gs.slots_taken, gs.max_slots
+           FROM game_sessions gs WHERE gs.id = ?""",
+        (session_id,),
+    ) as cur:
+        row = await cur.fetchone()
+    if not row:
+        await call.answer("Сессия не найдена", show_alert=True)
+        return
+
+    night = await get_night(row["game_night_id"])
+    if not await can_delete_session(call.from_user.id, session_id, night):
+        await call.answer("Нет доступа", show_alert=True)
+        return
+
+    await state.set_state(EditSessionSlots.slots)
+    await state.update_data(
+        session_id=session_id,
+        night_id=row["game_night_id"],
+        slots_taken=row["slots_taken"],
+    )
+    await safe_edit(
+        call.message,
+        f"✏️ <b>Изменить кол-во игроков</b>\n\n"
+        f"Сейчас: {row['slots_taken']} из {row['max_slots']}\n\n"
+        f"Введите новое максимальное число игроков "
+        f"(не меньше {row['slots_taken']}):",
+        parse_mode="HTML",
+        reply_markup=search_prompt_keyboard(f"hn_sessions:{row['game_night_id']}"),
+    )
+    await call.answer()
+
+
+@router.message(EditSessionSlots.slots)
+async def session_slots_save(message: Message, state: FSMContext) -> None:
+    text = message.text.strip()
+    if not text.isdigit() or int(text) <= 0:
+        await message.answer("Введите положительное число:")
+        return
+    new_slots = int(text)
+    data = await state.get_data()
+    session_id = data["session_id"]
+    night_id = data["night_id"]
+
+    ok, reason = await update_session_max_slots(session_id, new_slots)
+    if not ok:
+        await message.answer(f"⚠️ {reason}")
+        return
+
+    await state.clear()
+
+    night = await get_night(night_id)
+    sessions = await get_night_sessions_for_edit(night_id)
+    can_manage = await can_manage_night(message.from_user.id, night)
+
+    await message.answer(
+        "✅ Кол-во игроков обновлено.\n\n"
+        "Нажмите ✏️ на игре, чтобы изменить её:",
+        reply_markup=host_sessions_list(
+            night_id, sessions,
+            can_delete_all=can_manage,
+            user_id=message.from_user.id,
+        ),
+    )
 
 
 # ---------- Добавление игры ----------

@@ -44,3 +44,6 @@ class Wishlist(StatesGroup):
 
 class Car(StatesGroup):
     title = State()
+
+class EditSessionSlots(StatesGroup):
+    slots = State()
