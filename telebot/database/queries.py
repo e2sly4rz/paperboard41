@@ -1865,9 +1865,13 @@ async def list_expiring_subscriptions(days: int) -> list[dict]:
         return [dict(r) for r in await cur.fetchall()]
 
 
-async def create_subscription_request(user_id: int, level: str) -> int | None:
+async def create_subscription_request(
+    user_id: int, level: str, months: int = 1
+) -> int | None:
     """Создаёт заявку. None — если уже есть pending."""
     if level not in ("provodnik", "passenger"):
+        return None
+    if months not in (1, 3, 6, 12):
         return None
     async with db.conn.execute(
         "SELECT 1 FROM subscription_requests "
@@ -1877,9 +1881,10 @@ async def create_subscription_request(user_id: int, level: str) -> int | None:
         if await cur.fetchone() is not None:
             return None
     cur = await db.conn.execute(
-        """INSERT INTO subscription_requests (user_id, requested_level, status)
-           VALUES (?, ?, 'pending')""",
-        (user_id, level),
+        """INSERT INTO subscription_requests
+           (user_id, requested_level, months, status)
+           VALUES (?, ?, ?, 'pending')""",
+        (user_id, level, months),
     )
     await db.conn.commit()
     return cur.lastrowid
@@ -1900,7 +1905,7 @@ async def approve_subscription_request(req_id: int,
                                        approved_by: int) -> dict | None:
     """Одобряет заявку. Возвращает данные для уведомления."""
     async with db.conn.execute(
-        """SELECT sr.user_id, sr.requested_level,
+        """SELECT sr.user_id, sr.requested_level, sr.months,
                   u.subscriber_level AS current_level,
                   u.subscriber_until AS current_until
            FROM subscription_requests sr
@@ -1914,11 +1919,13 @@ async def approve_subscription_request(req_id: int,
 
     user_id = row["user_id"]
     requested = row["requested_level"]
+    months = row["months"] or 1
     current = row["current_level"]
     current_until = row["current_until"]
 
+    days = SUBSCRIPTION_DAYS * months
     now = club_now()
-    new_until = now + timedelta(days=SUBSCRIPTION_DAYS)
+    new_until = now + timedelta(days=days)
 
     if requested == current and current_until:
         # продление — от текущей даты
@@ -1926,10 +1933,10 @@ async def approve_subscription_request(req_id: int,
             dt = datetime.fromisoformat(current_until)
             if dt.tzinfo is None:
                 dt = dt.replace(tzinfo=UTC)
-            new_until = dt + timedelta(days=SUBSCRIPTION_DAYS)
+            new_until = dt + timedelta(days=days)
         except (ValueError, TypeError):
-            new_until = now + timedelta(days=SUBSCRIPTION_DAYS)
-    # иначе (новая/повышение/понижение) — now + 30
+            new_until = now + timedelta(days=days)
+    # иначе (новая/повышение/понижение) — now + days
 
     await db.conn.execute(
         "UPDATE users SET subscriber_level = ?, subscriber_until = ? "
@@ -1949,6 +1956,7 @@ async def approve_subscription_request(req_id: int,
     return {
         "user_id": user_id,
         "level": requested,
+        "months": months,
         "until": new_until.isoformat(),
     }
 
@@ -1978,7 +1986,8 @@ async def reject_subscription_request(req_id: int,
 
 async def list_pending_subscription_requests() -> list[dict]:
     async with db.conn.execute(
-        """SELECT sr.id, sr.user_id, sr.requested_level, sr.created_at,
+        """SELECT sr.id, sr.user_id, sr.requested_level, sr.months,
+                  sr.created_at,
                   u.first_name, u.username, u.subscriber_level,
                   u.subscriber_until
            FROM subscription_requests sr

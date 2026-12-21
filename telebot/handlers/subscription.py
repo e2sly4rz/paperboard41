@@ -11,7 +11,9 @@ from config import (
     SINGLE_VISIT_PAYMENT_BANK,
     SUBSCRIPTION_PRICE_PASSENGER,
     SUBSCRIPTION_PRICE_PROVODNIK,
+    SUBSCRIPTION_TERMS,
 )
+from utils import is_admin, fmt_date, safe_edit, subscription_price
 
 from database.queries import (
     get_user,
@@ -25,8 +27,9 @@ from database.queries import (
 from keyboards.menus import (
     main_menu,
     subscription_card,
+    subscription_level_picker,
 )
-from utils import is_admin, fmt_date, safe_edit
+
 from notifications import (
     notify_subscription_request,
     notify_subscription_approved,
@@ -119,28 +122,35 @@ async def show_subscription(call: CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith("sub_request:"))
 async def subscription_request(call: CallbackQuery) -> None:
-    level = call.data.split(":")[1]
-    if level not in ("provodnik", "passenger"):
-        await call.answer("Неверный уровень", show_alert=True)
+    parts = call.data.split(":")
+    if len(parts) != 3:
+        await call.answer("Ошибка", show_alert=True)
+        return
+    level = parts[1]
+    months = int(parts[2])
+    if level not in ("provodnik", "passenger") or months not in (1, 3, 6, 12):
+        await call.answer("Неверный уровень/срок", show_alert=True)
         return
 
-    req_id = await create_subscription_request(call.from_user.id, level)
+    req_id = await create_subscription_request(call.from_user.id, level, months)
     if req_id is None:
         await call.answer("Заявка уже создана", show_alert=True)
         return
 
     await call.answer("📨 Заявка отправлена")
 
-    level_ru = "Проводник" if level == "provodnik" else "Пассажир"
-    if level == "provodnik":
-        price = SUBSCRIPTION_PRICE_PROVODNIK
-    else:
-        price = SUBSCRIPTION_PRICE_PASSENGER
+    user = await get_user(call.from_user.id)
+    user_name = f"{user['first_name'] or ''} {user['last_name'] or ''}".strip() or "Без имени"
+    user_username = user.get("username")
 
+    level_ru = "Проводник" if level == "provodnik" else "Пассажир"
+    price = subscription_price(level, months)
+
+    # реквизиты
     await call.bot.send_message(
         call.from_user.id,
         f"💳 <b>Реквизиты для оплаты</b>\n\n"
-        f"Уровень: <b>{level_ru}</b> (30 дней)\n"
+        f"Уровень: <b>{level_ru}</b> ({months} мес)\n"
         f"💰 Сумма: <b>{price} ₽</b>\n\n"
         f"📱 Перевод по номеру: <code>{SINGLE_VISIT_PAYMENT_PHONE}</code>\n"
         f"🏦 Банк: {SINGLE_VISIT_PAYMENT_BANK}\n\n"
@@ -148,10 +158,6 @@ async def subscription_request(call: CallbackQuery) -> None:
         f"<i>Заявка #{req_id}</i>",
         parse_mode="HTML",
     )
-
-    user = await get_user(call.from_user.id)
-    user_name = f"{user['first_name'] or ''} {user['last_name'] or ''}".strip() or "Без имени"
-    user_username = user.get("username")
 
     await notify_subscription_request(
         call.bot,
@@ -162,6 +168,8 @@ async def subscription_request(call: CallbackQuery) -> None:
         requested_level=level,
         current_level=user["subscriber_level"],
         current_until=user.get("subscriber_until"),
+        price=price,
+        months=months,
     )
 
     await show_subscription(call)
@@ -231,12 +239,14 @@ async def cmd_pending_subs(message) -> None:
     kb = InlineKeyboardBuilder()
     for r in reqs:
         name = r["first_name"] or "Без имени"
+        months = r.get("months", 1)
+        price = subscription_price(r["requested_level"], months)
         username = f" (@{r['username']})" if r["username"] else ""
         req_label = "Проводник" if r["requested_level"] == "provodnik" else "Пассажир"
         cur_label = LEVEL_LABEL.get(r["subscriber_level"], r["subscriber_level"])
         lines.append(
             f"• <b>#{r['id']}</b> — {name}{username}\n"
-            f"  Сейчас: {cur_label}, просит: <b>{req_label}</b>"
+            f"  Сейчас: {cur_label}, просит: <b>{req_label}</b> ({months} мес, {price} ₽)"
         )
         kb.button(text=f"✅ #{r['id']} — {name}",
                   callback_data=f"sub_approve:{r['id']}")
@@ -246,3 +256,25 @@ async def cmd_pending_subs(message) -> None:
 
     await message.answer("\n".join(lines), parse_mode="HTML",
                          reply_markup=kb.as_markup())
+
+@router.callback_query(F.data.startswith("sub_term:"))
+async def sub_term(call: CallbackQuery) -> None:
+    months = int(call.data.split(":")[1])
+    if months not in (1, 3, 6, 12):
+        await call.answer("Неверный срок", show_alert=True)
+        return
+
+    user = await get_user(call.from_user.id)
+    if not user:
+        await call.answer("Пользователь не найден", show_alert=True)
+        return
+
+    level = user["subscriber_level"]
+    await safe_edit(
+        call.message,
+        f"📅 <b>Срок: {months} мес</b>\n\n"
+        f"Выберите уровень:",
+        parse_mode="HTML",
+        reply_markup=subscription_level_picker(months, level),
+    )
+    await call.answer()

@@ -474,6 +474,7 @@ async def notify_subscription_request(
     current_level: str,
     current_until: str | None,
     price: int,
+    months: int = 1,
 ) -> None:
     username = f" (@{user_username})" if user_username else ""
     level_ru = "Проводник" if requested_level == "provodnik" else "Пассажир"
@@ -494,7 +495,7 @@ async def notify_subscription_request(
         f"👤 <b>Заявка на подписку</b>\n\n"
         f"Пользователь: {user_name}{username}\n"
         f"Сейчас: {cur_ru}{until_str}\n"
-        f"Запрашивает: <b>{level_ru}</b> (30 дней)\n"
+        f"Запрашивает: <b>{level_ru}</b> ({months} мес)\n"
         f"💰 Сумма: <b>{price} ₽</b>\n\n"
         f"Подтвердите:"
     )
@@ -505,7 +506,6 @@ async def notify_subscription_request(
               callback_data=f"sub_reject:{req_id}")
     kb.adjust(1)
     await _safe_send(bot, admin_id, text, kb.as_markup())
-
 
 async def notify_subscription_approved(
     bot: Bot,

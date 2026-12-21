@@ -2,7 +2,13 @@ from datetime import datetime
 
 from aiogram.exceptions import TelegramBadRequest
 
-from config import ADMIN_ID
+from config import (
+    ADMIN_ID,
+    SUBSCRIPTION_PRICE_PASSENGER,
+    SUBSCRIPTION_PRICE_PROVODNIK,
+    SUBSCRIPTION_TERMS,
+)
+
 from database.queries import get_user
 
 
@@ -52,3 +58,13 @@ async def safe_edit(message, text: str, *,
         if "message is not modified" in str(e):
             return False
         raise
+
+def subscription_price(level: str, months: int) -> int:
+    """Цена подписки с учётом скидки за срок."""
+    base = (
+        SUBSCRIPTION_PRICE_PROVODNIK
+        if level == "provodnik"
+        else SUBSCRIPTION_PRICE_PASSENGER
+    )
+    discount = dict(SUBSCRIPTION_TERMS).get(months, 0.0)
+    return round(base * months * (1 - discount))

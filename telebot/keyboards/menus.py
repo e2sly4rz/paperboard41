@@ -7,7 +7,9 @@ from config import (
     ADMIN_ID,
     SUBSCRIPTION_PRICE_PASSENGER,
     SUBSCRIPTION_PRICE_PROVODNIK,
+    SUBSCRIPTION_TERMS,
 )
+from utils import subscription_price
 
 
 def _fmt_date(iso_date: str) -> str:
@@ -461,30 +463,53 @@ def subscription_card(level: str, until: str | None,
     if has_pending:
         kb.button(text="⏳ Заявка на рассмотрении", callback_data="noop")
     else:
-        if level == "guest":
+        # кнопки сроков (для всех уровней — 1/3/6/12)
+        for months, discount in SUBSCRIPTION_TERMS:
+            label = f"{months} мес"
+            if discount > 0:
+                label += f" (−{int(discount * 100)}%)"
             kb.button(
-                text=f"Оформить «Пассажир» — {SUBSCRIPTION_PRICE_PASSENGER} ₽",
-                callback_data="sub_request:passenger",
-            )
-            kb.button(
-                text=f"Оформить «Проводник» — {SUBSCRIPTION_PRICE_PROVODNIK} ₽",
-                callback_data="sub_request:provodnik",
-            )
-        elif level == "passenger":
-            kb.button(
-                text=f"🔄 Продлить «Пассажир» — {SUBSCRIPTION_PRICE_PASSENGER} ₽",
-                callback_data="sub_request:passenger",
-            )
-            kb.button(
-                text=f"⬆️ Повысить до «Проводник» — {SUBSCRIPTION_PRICE_PROVODNIK} ₽",
-                callback_data="sub_request:provodnik",
-            )
-        elif level == "provodnik":
-            kb.button(
-                text=f"🔄 Продлить «Проводник» — {SUBSCRIPTION_PRICE_PROVODNIK} ₽",
-                callback_data="sub_request:provodnik",
+                text=label,
+                callback_data=f"sub_term:{months}",
             )
 
     kb.button(text="⬅️ Назад", callback_data="back_main")
+    kb.adjust(1)
+    return kb.as_markup()
+
+def subscription_level_picker(months: int, level: str) -> InlineKeyboardMarkup:
+    """Выбор уровня после выбора срока (с ценами)."""
+    kb = InlineKeyboardBuilder()
+
+    if level == "guest":
+        price_p = subscription_price("passenger", months)
+        price_v = subscription_price("provodnik", months)
+        kb.button(
+            text=f"Оформить «Пассажир» — {price_p} ₽",
+            callback_data=f"sub_request:passenger:{months}",
+        )
+        kb.button(
+            text=f"Оформить «Проводник» — {price_v} ₽",
+            callback_data=f"sub_request:provodnik:{months}",
+        )
+    elif level == "passenger":
+        price_p = subscription_price("passenger", months)
+        price_v = subscription_price("provodnik", months)
+        kb.button(
+            text=f"🔄 Продлить «Пассажир» — {price_p} ₽",
+            callback_data=f"sub_request:passenger:{months}",
+        )
+        kb.button(
+            text=f"⬆️ Повысить до «Проводник» — {price_v} ₽",
+            callback_data=f"sub_request:provodnik:{months}",
+        )
+    elif level == "provodnik":
+        price_v = subscription_price("provodnik", months)
+        kb.button(
+            text=f"🔄 Продлить «Проводник» — {price_v} ₽",
+            callback_data=f"sub_request:provodnik:{months}",
+        )
+
+    kb.button(text="⬅️ Назад", callback_data="subscription")
     kb.adjust(1)
     return kb.as_markup()

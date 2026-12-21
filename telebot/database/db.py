@@ -190,6 +190,20 @@ CREATE TABLE IF NOT EXISTS single_visits (
     FOREIGN KEY (game_night_id) REFERENCES game_nights(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS subscription_requests (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id         INTEGER NOT NULL,
+    requested_level TEXT NOT NULL
+        CHECK (requested_level IN ('provodnik', 'passenger')),
+    months          INTEGER NOT NULL DEFAULT 1,
+    status          TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'approved', 'rejected')),
+    created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    approved_at     TIMESTAMP,
+    approved_by     INTEGER,
+    FOREIGN KEY (user_id) REFERENCES users(telegram_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_single_visits_night
     ON single_visits(game_night_id, status);
 
@@ -345,6 +359,13 @@ async def _run_migrations() -> None:
     if not await _column_exists("users", "subscriber_until"):
         await db.conn.execute(
             "ALTER TABLE users ADD COLUMN subscriber_until TIMESTAMP"
+        )
+
+    # NEW: срок подписки в заявке
+    if not await _column_exists("subscription_requests", "months"):
+        await db.conn.execute(
+            "ALTER TABLE subscription_requests "
+            "ADD COLUMN months INTEGER NOT NULL DEFAULT 1"
         )
 
     await db.conn.commit()
