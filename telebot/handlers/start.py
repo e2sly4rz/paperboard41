@@ -3,7 +3,10 @@ from aiogram.filters import CommandStart, Command
 from aiogram.types import Message, CallbackQuery
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
+from datetime import timedelta
+
 from config import ADMIN_ID
+
 from database.queries import (
     ensure_user,
     set_user_level,
@@ -16,11 +19,14 @@ from database.queries import (
     list_guests_with_single_visits,   # NEW
     delete_availability_response,   # NEW
     get_availability_response,      # NEW
+    set_subscription,
     list_recent_polls,
 )
 
 from keyboards.menus import main_menu, admin_help_back
+
 from utils import is_admin, safe_edit, fmt_date
+from time_utils import club_now
 
 router = Router()
 
@@ -147,9 +153,10 @@ ADMIN_HELP_TEXT = (
 
     "<b>Управление ролями</b>\n"
     "<code>/grant &lt;id&gt; host</code> — сделать организатором\n"
-    "<code>/grant &lt;id&gt; provodnik</code> — выдать «Проводника»\n"
-    "<code>/grant &lt;id&gt; passenger</code> — сделать пассажиром\n"
-    "<code>/grant &lt;id&gt; guest</code> — сделать гостем\n\n"
+    "<code>/grant &lt;id&gt; provodnik [months]</code> — выдать «Проводника»\n"
+    "<code>/grant &lt;id&gt; passenger [months]</code> — сделать пассажиром\n"
+    "<code>/grant &lt;id&gt; guest</code> — сделать гостем\n"
+    "<i>months — опционально, срок подписки (мес.). Без него — бессрочно.</i>\n\n"
 
     "<b>Подписки</b>\n"
     "<code>/pending_subs</code> — заявки на подписку\n\n"
@@ -394,9 +401,10 @@ async def grant_role(message: Message) -> None:
     if not is_admin(message.from_user.id):
         return
     parts = message.text.split()
-    if len(parts) != 3:
+    if len(parts) not in (3, 4):
         await message.answer(
-            "Использование: /grant <telegram_id> host|provodnik|passenger|guest"
+            "Использование: /grant <telegram_id> host|provodnik|passenger|guest [months]\n"
+            "Пример: /grant 123456789 provodnik 3"
         )
         return
     try:
@@ -410,8 +418,38 @@ async def grant_role(message: Message) -> None:
             "Уровень должен быть host, provodnik, passenger или guest."
         )
         return
-    await set_user_level(target_id, level)
-    await message.answer(f"Пользователю {target_id} установлен уровень {level}.")
+
+    months = None
+    if len(parts) == 4:
+        try:
+            months = int(parts[3])
+        except ValueError:
+            await message.answer("months должен быть числом.")
+            return
+        if months <= 0:
+            await message.answer("months должно быть положительным.")
+            return
+
+    user = await get_user(target_id)
+    if not user:
+        await message.answer(
+            "Пользователь не найден в БД. "
+            "Попросите его отправить /start боту."
+        )
+        return
+
+    if level in ("provodnik", "passenger") and months:
+        until = club_now() + timedelta(days=30 * months)
+        await set_subscription(target_id, level, until.isoformat())
+        await message.answer(
+            f"Пользователю {target_id} установлен уровень {level} "
+            f"на {months} мес. (до {until.strftime('%d.%m.%Y')})."
+        )
+    else:
+        await set_subscription(target_id, level, None)
+        await message.answer(
+            f"Пользователю {target_id} установлен уровень {level} (бессрочно)."
+        )
 
 
 @router.message(Command("users"))
