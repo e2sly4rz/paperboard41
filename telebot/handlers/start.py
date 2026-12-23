@@ -47,7 +47,8 @@ async def cmd_start(message: Message) -> None:
             f"Заявок на доступ: <b>{len(pending)}</b>\n\n"
             f"Список команд — в разделе «❓ Справка по командам».\n\n"
             f"🌐 Мы в VK: https://vk.ru/paperboard41\n"
-            f"📢 Канал в Telegram: https://t.me/paperboard41",
+            f"📢 Канал в Telegram: https://t.me/paperboard41\n"
+            f"💬 Чат в Telegram: https://t.me/+Hu6JEUfV0nEwNzJi",
             reply_markup=main_menu(True, u.id, is_provodnik=True),
         )
         return
@@ -92,7 +93,8 @@ async def cmd_start(message: Message) -> None:
             f"и смотреть участников.\n\n"
             f"А в «📅 Расписание» — записаться на игры других хостов.\n\n"
             f"🌐 Мы в VK: https://vk.ru/paperboard41\n"
-            f"📢 Канал в Telegram: https://t.me/paperboard41",
+            f"📢 Канал в Telegram: https://t.me/paperboard41\n"
+            f"💬 Чат в Telegram: https://t.me/+Hu6JEUfV0nEwNzJi",
             reply_markup=main_menu(True, u.id, is_provodnik=True),
         )
         return
@@ -125,7 +127,8 @@ async def cmd_start(message: Message) -> None:
         f"Здесь можно посмотреть расписание игротек "
         f"и записаться на игры.{provodnik_note}\n\n"
         f"🌐 Мы в VK: https://vk.ru/paperboard41\n"
-        f"📢 Канал в Telegram: https://t.me/paperboard41",
+        f"📢 Канал в Telegram: https://t.me/paperboard41\n"
+        f"💬 Чат в Telegram: https://t.me/+Hu6JEUfV0nEwNzJi",
         reply_markup=main_menu(False, u.id, is_provodnik=is_provodnik),
     )
 
