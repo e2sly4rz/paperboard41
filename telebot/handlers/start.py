@@ -45,7 +45,9 @@ async def cmd_start(message: Message) -> None:
             f"👑 <b>Добро пожаловать, {u.first_name}!</b>\n\n"
             f"Вы администратор клуба «{CLUB_NAME}».\n"
             f"Заявок на доступ: <b>{len(pending)}</b>\n\n"
-            f"Список команд — в разделе «❓ Справка по командам».",
+            f"Список команд — в разделе «❓ Справка по командам».\n\n"
+            f"🌐 Мы в VK: https://vk.ru/paperboard41\n"
+            f"📢 Канал в Telegram: https://t.me/paperboard41",
             reply_markup=main_menu(True, u.id, is_provodnik=True),
         )
         return
@@ -88,7 +90,9 @@ async def cmd_start(message: Message) -> None:
             f"Вы — организатор. В разделе «🎩 Меню организатора» "
             f"можно создавать игротеки, управлять играми "
             f"и смотреть участников.\n\n"
-            f"А в «📅 Расписание» — записаться на игры других хостов.",
+            f"А в «📅 Расписание» — записаться на игры других хостов.\n\n"
+            f"🌐 Мы в VK: https://vk.ru/paperboard41\n"
+            f"📢 Канал в Telegram: https://t.me/paperboard41",
             reply_markup=main_menu(True, u.id, is_provodnik=True),
         )
         return
@@ -99,7 +103,9 @@ async def cmd_start(message: Message) -> None:
             f"Это бот клуба настольных игр «{CLUB_NAME}».\n\n"
             f"Вы — гость клуба. Можете записываться на бесплатные "
             f"игротеки (отмечены 🆓 в расписании).\n\n"
-            f"Для доступа к платным играм обратитесь к организатору.",
+            f"Для доступа к платным играм обратитесь к организатору.\n\n"
+            f"🌐 Мы в VK: https://vk.ru/paperboard41\n"
+            f"📢 Канал в Telegram: https://t.me/paperboard41",
             reply_markup=main_menu(False, u.id, is_provodnik=False),
         )
         return
@@ -117,7 +123,9 @@ async def cmd_start(message: Message) -> None:
         f"🎲 <b>Привет, {u.first_name}!</b>\n\n"
         f"Это бот клуба настольных игр «{CLUB_NAME}».\n\n"
         f"Здесь можно посмотреть расписание игротек "
-        f"и записаться на игры.{provodnik_note}",
+        f"и записаться на игры.{provodnik_note}\n\n"
+        f"🌐 Мы в VK: https://vk.ru/paperboard41\n"
+        f"📢 Канал в Telegram: https://t.me/paperboard41",
         reply_markup=main_menu(False, u.id, is_provodnik=is_provodnik),
     )
 
