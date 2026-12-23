@@ -35,3 +35,8 @@ SUBSCRIPTION_TERMS = [
     (6, 0.10),
     (12, 0.20),
 ]
+
+# ---------- Сообщество ----------
+
+COMMUNITY_VK_URL = "https://vk.ru/paperboard41"
+COMMUNITY_TG_URL = "https://t.me/paperboard41"
